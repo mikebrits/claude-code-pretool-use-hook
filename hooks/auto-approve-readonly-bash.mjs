@@ -246,30 +246,61 @@ const baseName = (w) => {
   return slash >= 0 ? x.slice(slash + 1) : x;
 };
 
+// Detect a sed program that can execute a command or read/write a file.
+// Conservative: errs toward returning true (=> stay silent => normal prompt).
+//   - `e` execute command (optionally addressed), e.g. `e cmd`, `1e cmd`, `$e`
+//   - `w`/`W`/`r`/`R` file commands (write/read a file)
+//   - a substitution whose flags include `e` (execute) or `w` (write)
+function sedProgramDangerous(p) {
+  const addr = '(?:\\$|\\d+|/[^/]*/|[0-9,~+])*'; // optional line/range address
+  if (new RegExp(`(^|[;{}\\n])\\s*${addr}\\s*e([ \\t]|$)`).test(p)) return true;     // e command
+  if (new RegExp(`(^|[;{}\\n])\\s*${addr}\\s*[wWrR][ \\t]`).test(p)) return true;    // w/W/r/R command
+  if (/s([^\\\sa-zA-Z0-9]).*?\1.*?\1[a-zA-Z0-9]*[ew]/.test(p)) return true;          // s///e or s///w
+  return false;
+}
+
 // Validate the extra arg-level rules for the few non-trivial executables.
 function commandOk(exe, args) {
   switch (exe) {
     case 'find':
     case 'fd': {
       const bad = ['-exec', '-execdir', '-ok', '-okdir', '-delete',
-        '-fprint', '-fprint0', '-fprintf', '-fls', '-x', '--exec'];
+        '-fprint', '-fprint0', '-fprintf', '-fls', '-x', '--exec',
+        '-X', '--exec-batch']; // fd's batch-exec forms run arbitrary commands too
       return !args.some((a) => bad.includes(a));
     }
     case 'sed': {
-      // honor "sed with only -n": require -n, forbid in-place + file-write `w`.
+      // honor "sed with only -n": require -n, forbid in-place, program-from-file,
+      // and any execute (`e`, `s///e`) or write/read (`w`,`W`,`r`,`R`) command.
       if (args.some((a) => a === '-i' || a.startsWith('-i') || a === '--in-place')) return false;
+      // -f/--file loads the program from a file we can't inspect.
+      if (args.some((a) => a === '-f' || a === '--file' || a.startsWith('--file=')
+        || (a.startsWith('-') && !a.startsWith('--') && a.includes('f')))) return false;
       const hasN = args.some((a) => a === '-n' || (a.startsWith('-') && !a.startsWith('--') && a.includes('n')));
       if (!hasN) return false;
-      if (args.some((a) => /(^|[^a-zA-Z])w[\s/]/.test(a) || /\bw\s*\//.test(a))) return false;
+      const prog = args.filter((a) => !a.startsWith('-')); // the sed script(s)
+      if (prog.some(sedProgramDangerous)) return false;
       return true;
     }
     case 'awk':
     case 'gawk':
-    case 'mawk':
-      // program text is a single word; reject shell-exec / file-write forms.
+    case 'mawk': {
+      // program text is given inline; reject forms that load code/libraries from
+      // files (-f/-E/-i/-l) or that shell-out / write inside an inline program.
+      const loadsFromFile = (a) =>
+        a === '-f' || a === '--file' || a.startsWith('--file=')
+        || a === '-E' || a === '--exec'
+        || a === '-i' || a === '--include' || a.startsWith('--include=')
+        || a === '-l' || a === '--load' || a.startsWith('--load=');
+      if (args.some(loadsFromFile)) return false;
       return !args.some((a) => a.includes('system(') || a.includes('|') || a.includes('>'));
+    }
     case 'sort':
       return !args.some((a) => a === '-o' || a.startsWith('-o') || a.startsWith('--output'));
+    case 'yq':
+      // mikefarah yq: -i/--inplace rewrites the file; otherwise reads to stdout.
+      return !args.some((a) => a === '-i' || a === '--inplace'
+        || (a.startsWith('-') && !a.startsWith('--') && a.includes('i')));
     case 'git':
       return gitOk(args);
     case 'npx':
@@ -298,19 +329,40 @@ function npmOk(args) {
   return NPM_OK_SUBS.has(sub);
 }
 
+// git config keys whose values git executes as a command/program. Setting any
+// of these via `-c key=val` turns even a read-only subcommand into arbitrary
+// code execution (e.g. `git -c core.pager='rm -rf x' log`). Keyed on the
+// trailing component, which is how git names these consistently.
+function gitConfigDangerous(key) {
+  const k = key.toLowerCase();
+  if (k.startsWith('alias.')) return true;
+  return /(^|\.)(pager|editor|sshcommand|fsmonitor|hookspath|askpass|external|textconv|command|driver|clean|smudge|process|helper|program|cmd|viewer|httpd|browser|packobjectshook|templatedir|variant|tool)$/.test(k);
+}
+
 function gitOk(args) {
   // skip global options (-C path, -c k=v, --git-dir=…, --no-pager, etc.)
   let j = 0;
   while (j < args.length) {
     const a = args[j];
-    if (a === '-C' || a === '-c') { j += 2; continue; }
+    if (a === '-C') { j += 2; continue; }
+    if (a === '-c') {
+      const kv = args[j + 1] || '';
+      const key = kv.includes('=') ? kv.slice(0, kv.indexOf('=')) : kv;
+      if (gitConfigDangerous(key)) return false;
+      j += 2; continue;
+    }
+    if (a.startsWith('--git-dir') || a.startsWith('--work-tree') || a.startsWith('--namespace')) { j++; continue; }
     if (a.startsWith('-')) { j++; continue; }
     break;
   }
   const sub = args[j];
   if (!sub) return false;
-  if (GIT_SAFE.has(sub)) return true;
   const rest = args.slice(j + 1);
+  if (sub === 'grep') {
+    // `git grep -O/--open-files-in-pager=<cmd>` launches an arbitrary command.
+    return !rest.some((a) => a === '-O' || a.startsWith('-O') || a.startsWith('--open-files-in-pager'));
+  }
+  if (GIT_SAFE.has(sub)) return true;
   if (sub === 'branch') {
     // read-only only when there is no positional arg (no branch create/rename).
     return rest.every((a) => {
@@ -326,7 +378,14 @@ function gitOk(args) {
     return rest.length === 0 || rest[0] === '-v' || rest[0] === '--verbose' || rest[0] === 'show' || rest[0] === 'get-url';
   }
   if (sub === 'config') {
-    return rest.some((a) => a === '--list' || a === '-l' || a === '--get' || a === '--get-all' || a === '--get-regexp');
+    // require a read flag AND no extra positional that could be a value to set,
+    // so `git config --get x evil` (sets nothing) can't slip a write past us.
+    const flags = rest.filter((a) => a.startsWith('-'));
+    const pos = rest.filter((a) => !a.startsWith('-'));
+    if (flags.includes('--list') || flags.includes('-l')) return pos.length === 0;
+    if (flags.some((a) => a === '--get' || a === '--get-all' || a === '--get-regexp')) return pos.length <= 1;
+    if (flags.includes('--get-urlmatch')) return pos.length <= 2;
+    return false;
   }
   if (sub === 'stash') {
     return rest[0] === 'list' || rest[0] === 'show';

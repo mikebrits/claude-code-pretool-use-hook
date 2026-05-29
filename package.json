@@ -1,0 +1,11 @@
+{
+  "name": "claude-bash-autoapprove-hook",
+  "version": "1.0.0",
+  "description": "Claude Code PreToolUse hook that auto-approves provably read-only Bash commands",
+  "license": "MIT",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node test/run-tests.mjs"
+  }
+}
