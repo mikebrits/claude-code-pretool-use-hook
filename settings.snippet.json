@@ -1,0 +1,17 @@
+{
+  "_comment": "Merge the `hooks` key below into your ~/.claude/settings.json (personal) — keep any other keys you already have. For a committed per-repo install, swap $HOME/.claude/hooks for $CLAUDE_PROJECT_DIR/.claude/hooks. See README.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$HOME/.claude/hooks/auto-approve-readonly-bash.mjs\" 2>/dev/null || true",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,4 @@
+# Claude Code settings backups created by install.sh
+*.bak
+*.bak.*
+.DS_Store
