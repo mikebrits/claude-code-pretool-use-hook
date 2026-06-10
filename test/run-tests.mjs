@@ -92,6 +92,14 @@ const PROMPT = [
   'awk \'BEGIN{system ("rm x")}\' file',
   'awk \'BEGIN{system\t("rm x")}\' file',
   'gawk \'BEGIN{system  ("rm x")}\' file',
+  // leading env-assignments can inject code into an allowlisted command
+  'GIT_EXTERNAL_DIFF=evil git diff HEAD~1',
+  'GIT_SSH_COMMAND=evil git ls-remote origin',
+  'GIT_PAGER=evil git log',
+  'PAGER=evil git log',
+  'LD_PRELOAD=/tmp/evil.so grep foo file',
+  'DYLD_INSERT_LIBRARIES=/tmp/e.dylib cat file',
+  'FOO=bar grep foo file',            // conservative: any assignment => prompt
   // --- pre-existing controls (must keep prompting) ---
   'rm -rf foo',
   'echo hi > out.txt',
