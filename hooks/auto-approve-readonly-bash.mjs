@@ -293,7 +293,7 @@ function commandOk(exe, args) {
         || a === '-i' || a === '--include' || a.startsWith('--include=')
         || a === '-l' || a === '--load' || a.startsWith('--load=');
       if (args.some(loadsFromFile)) return false;
-      return !args.some((a) => a.includes('system(') || a.includes('|') || a.includes('>'));
+      return !args.some((a) => /\bsystem\s*\(/.test(a) || a.includes('|') || a.includes('>'));
     }
     case 'sort':
       return !args.some((a) => a === '-o' || a.startsWith('-o') || a.startsWith('--output'));
@@ -394,12 +394,16 @@ function gitOk(args) {
 }
 
 for (const words of segments) {
-  // strip leading prefixes / env-assignments / grouping tokens
+  // strip leading prefixes / grouping tokens
   let k = 0;
   while (k < words.length) {
     const w = words[k];
     if (w === '(' || w === '{' || w === '!' || w === '[[' || w === '[') { k++; continue; }
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) { k++; continue; } // FOO=bar
+    // A leading `NAME=value` env-assignment can turn an allowlisted command into
+    // arbitrary code execution (GIT_EXTERNAL_DIFF, GIT_SSH_COMMAND, LD_PRELOAD,
+    // DYLD_INSERT_LIBRARIES, PAGER, …). We can't enumerate every dangerous var,
+    // so per the "when in doubt, stay silent" rule we bail on ANY assignment.
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w)) SILENT();
     if (PREFIXES.has(baseName(w))) { k++; continue; }
     break;
   }

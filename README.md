@@ -125,9 +125,11 @@ Then add to your repo's committed `.claude/settings.json`:
    backticks, `$(…)`, `<(…)`, `>(…)`, heredocs.
 3. Quote-aware tokenizer splits the command on `|`, `&&`, `||`, `;`, newlines —
    while validating redirections inline so `2>&1` isn't mis-split.
-4. For each segment: strips env-assignments / `env`/`command`/`(` prefixes,
-   finds the executable, and checks it against the allowlists (with extra
-   arg-level rules for `find`, `sed`, `awk`, `sort`, `git`, `npx`, `npm`).
+4. For each segment: strips `env`/`command`/`(` prefixes (bailing on any
+   `NAME=value` env-assignment, which could inject e.g. `GIT_EXTERNAL_DIFF` or
+   `LD_PRELOAD`), finds the executable, and checks it against the allowlists
+   (with extra arg-level rules for `find`, `sed`, `awk`, `sort`, `git`, `npx`,
+   `npm`).
 5. If **every** segment is safe → emits an `allow` decision. Otherwise prints
    nothing and exits 0.
 
