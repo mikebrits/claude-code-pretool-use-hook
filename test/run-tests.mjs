@@ -88,6 +88,10 @@ const PROMPT = [
   'git grep --open-files-in-pager=rm foo',
   'git config user.name evil',        // set, no read flag
   'git config --get user.name evil',  // read flag masking a set value
+  // awk system() with whitespace before the paren (must not slip past the filter)
+  'awk \'BEGIN{system ("rm x")}\' file',
+  'awk \'BEGIN{system\t("rm x")}\' file',
+  'gawk \'BEGIN{system  ("rm x")}\' file',
   // --- pre-existing controls (must keep prompting) ---
   'rm -rf foo',
   'echo hi > out.txt',

@@ -293,7 +293,7 @@ function commandOk(exe, args) {
         || a === '-i' || a === '--include' || a.startsWith('--include=')
         || a === '-l' || a === '--load' || a.startsWith('--load=');
       if (args.some(loadsFromFile)) return false;
-      return !args.some((a) => a.includes('system(') || a.includes('|') || a.includes('>'));
+      return !args.some((a) => /\bsystem\s*\(/.test(a) || a.includes('|') || a.includes('>'));
     }
     case 'sort':
       return !args.some((a) => a === '-o' || a.startsWith('-o') || a.startsWith('--output'));
